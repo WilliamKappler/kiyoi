@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 
-# Copyright (c) 2024 William Kappler
+# Copyright (c) 2024-2025 William Kappler
 #
 # Permission to use, copy, modify, and distribute this software for any
 # purpose with or without fee is hereby granted, provided that the above
@@ -43,8 +43,8 @@ import pyperclip
 # These must come BEFORE PIL. PIL will change its loaded modules depending on if
 # it detects PySide or not.
 from PySide6.QtCore import Qt, QRect, QSize, QPoint, QSettings, QTimer, QStandardPaths, SIGNAL
-from PySide6.QtGui import QPixmap, QAction, QActionGroup, QIcon
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QRubberBand, QMenu, QDialog, QVBoxLayout, QDialogButtonBox, QFileDialog, QSizePolicy
+from PySide6.QtGui import QPixmap, QAction, QActionGroup, QIcon, QCursor
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QRubberBand, QMenu, QDialog, QVBoxLayout, QDialogButtonBox, QFileDialog, QSizePolicy, QFrame
 
 from PIL import UnidentifiedImageError as PillowUnidentifiedImageError
 from PIL import Image as PillowImage
@@ -106,6 +106,11 @@ WHEEL_DELTA_PER_STEP = 120 # Per Qt docs
 MINIMUM_CROPPED_SIZE = 5
 
 WARNING_MESSAGE_INTERVAL_MSEC = 10000 # 10 seconds
+
+CROP_GUIDE_CURSOR_STYLE = "background-color: rgba(66, 173, 245, 70%); border: none;"
+CROP_GUIDE_ORIGIN_STYLE = "background-color: rgba(255, 66, 173, 70%); border: none;"
+CROP_BOX_STYLE = "background-color: rgba(156, 156, 156, 40%); border: none;"
+CROP_GUIDE_SIZE = 1
 
 # Note this is only raised on applyScale(), not if an existing scale is reset on image change.
 # However, a UI message is generated in both cases. This is mostly used to prevent multiple
@@ -541,9 +546,14 @@ class Viewer(QMainWindow):
 
         self.main_menu = None
         self.accum_wheel_delta = 0
+        self.crop_mode = False
         self.drawing_crop = False
         self.drawing_crop_origin = None
-        self.rubber_band = None
+        self.crop_box = None
+        self.crop_cursor_guide_x = None
+        self.crop_cursor_guide_y = None
+        self.crop_origin_guide_x = None
+        self.crop_origin_guide_y = None
         self.drag_down_window_offset = None
         self.file_list = None
         self.file_list_thread = None
@@ -563,6 +573,10 @@ class Viewer(QMainWindow):
 
         self.label = QLabel(self)
         self.setCentralWidget(self.label)
+
+        # Needed for mouseMoveEvent() to always be called.
+        self.setMouseTracking(True)
+        self.label.setMouseTracking(True)
 
         # TODO: This message can easily be missed if the image is bigger than the screen, which
         # is likely because it's most likely to trigger on giant images.
@@ -781,8 +795,13 @@ class Viewer(QMainWindow):
             if repopulate and path:
                 dir = os.path.dirname(path)
                 for file in os.listdir(path=dir):
+                    filepath = os.path.join(dir, file)
+                    # It's possible for broken symlinks to get in here and cause trouble,
+                    # so filter those out.
+                    if os.path.islink(filepath) and not os.path.exists(os.readlink(filepath)):
+                        continue
                     if os.path.splitext(file)[1].lower() in SUPPORTED_EXTENSIONS:
-                        l.append(os.path.join(dir, file))
+                        l.append(filepath)
 
             if sort in (FileSortType.ALPHABETICAL_ASC, FileSortType.ALPHABETICAL_DSC):
                 l.sort(key=cmp_to_key(locale.strcoll), reverse=(sort is FileSortType.ALPHABETICAL_DSC))
@@ -974,6 +993,130 @@ class Viewer(QMainWindow):
         self.image_layers.applyScale(factor, None, True)
         self.updateQtImage()
 
+    # Updates the current crop mode. If crop mode is not already turned on, turn it on. If edit mode
+    # is on, the edit box is also updated. Edit mode must be turned on with startCropEdit() to
+    # draw the crop selection box and also to cause it to be applied upon completion.
+    def updateCropMode(self, pos):
+        if not self.crop_cursor_guide_x:
+            self.crop_cursor_guide_x = QFrame(self)
+            self.crop_cursor_guide_x.setFrameShape(QFrame.HLine)
+            self.crop_cursor_guide_x.setFrameShadow(QFrame.Plain)
+            self.crop_cursor_guide_x.setStyleSheet(CROP_GUIDE_CURSOR_STYLE)
+        
+        if not self.crop_cursor_guide_y:
+            self.crop_cursor_guide_y = QFrame(self)
+            self.crop_cursor_guide_y.setFrameShape(QFrame.VLine)
+            self.crop_cursor_guide_y.setFrameShadow(QFrame.Plain)
+            self.crop_cursor_guide_y.setStyleSheet(CROP_GUIDE_CURSOR_STYLE)
+        
+        self.crop_cursor_guide_x.show()
+        self.crop_cursor_guide_y.show()
+        
+        window_size = self.size()
+        
+        # QRect( x, y, width, height )
+        self.crop_cursor_guide_x.setGeometry(QRect(0, pos.y(), window_size.width(), CROP_GUIDE_SIZE))
+        self.crop_cursor_guide_y.setGeometry(QRect(pos.x(), 0, CROP_GUIDE_SIZE, window_size.height()))
+        
+        self.crop_mode = True
+
+    # Start drawing the crop selection box.
+    def startCropEdit(self, origin):
+        self.updateCropMode(origin)
+        
+        # Set up rubber band (the selection box)
+        if not self.crop_box:
+            self.crop_box = QFrame(self)
+            self.crop_box.setFrameShape(QFrame.Box)
+            self.crop_box.setFrameShadow(QFrame.Plain)
+            self.crop_box.setStyleSheet(CROP_BOX_STYLE)
+
+        self.drawing_crop = True
+        self.drawing_crop_origin = origin
+
+        self.crop_box.setGeometry(QRect(origin, QSize()))
+        self.crop_box.show()
+        
+        if not self.crop_origin_guide_x:
+            self.crop_origin_guide_x = QFrame(self)
+            self.crop_origin_guide_x.setFrameShape(QFrame.HLine)
+            self.crop_origin_guide_x.setFrameShadow(QFrame.Plain)
+            self.crop_origin_guide_x.setStyleSheet(CROP_GUIDE_ORIGIN_STYLE)
+        
+        if not self.crop_origin_guide_y:
+            self.crop_origin_guide_y = QFrame(self)
+            self.crop_origin_guide_y.setFrameShape(QFrame.VLine)
+            self.crop_origin_guide_y.setFrameShadow(QFrame.Plain)
+            self.crop_origin_guide_y.setStyleSheet(CROP_GUIDE_ORIGIN_STYLE)
+        
+        window_size = self.size()
+        self.crop_origin_guide_x.setGeometry(QRect(0, origin.y(), window_size.width(), CROP_GUIDE_SIZE))
+        self.crop_origin_guide_y.setGeometry(QRect(origin.x(), 0, CROP_GUIDE_SIZE, window_size.height()))
+        
+        self.crop_origin_guide_x.show()
+        self.crop_origin_guide_y.show()
+
+    # Complete the entire crop mode. If editing has started, "apply" determines if it is applied or
+    # discarded.
+    def completeCrop(self, apply):
+        self.crop_mode = False
+        
+        if self.crop_cursor_guide_x:
+            self.crop_cursor_guide_x.hide()
+        
+        if self.crop_cursor_guide_y:
+            self.crop_cursor_guide_y.hide()
+        
+        if self.crop_origin_guide_x:
+            self.crop_origin_guide_x.hide()
+        
+        if self.crop_origin_guide_y:
+            self.crop_origin_guide_y.hide()
+
+        if self.crop_box:
+            final_geometry = self.crop_box.geometry()
+            self.crop_box.hide()
+        
+        if not self.drawing_crop:
+            return
+        
+        self.drawing_crop = False
+        
+        if not apply:
+            return
+        
+        # Qt allows the geometry to be negative if dragged outside the
+        # window, so we need to limit them to the image size.
+        image_width = self.image_layers.getImageWidth()
+        image_height = self.image_layers.getImageHeight()
+
+        top = max(0, final_geometry.y())
+        bottom = image_height - min(final_geometry.y() + final_geometry.height(), image_height)
+        left = max(0, final_geometry.x())
+        right = image_width - min(final_geometry.x() + final_geometry.width(), image_width)
+
+        # The bottom/right we got above are offsets from those edges of the image/window.
+        # However, for the math below, we need a bottom/right that is relative to the top/left.
+        rel_bottom = image_height - bottom
+        rel_right = image_width - right
+
+        # If the selection is tiny, cancel the crop entirely.
+        if (rel_right - left) < MINIMUM_CROPPED_SIZE and (rel_bottom - top) < MINIMUM_CROPPED_SIZE:
+            self.clearCrop()
+            return
+
+        # Apply the crop - this is cumulative (the true arg), because the coords are
+        # window-relative, so they're relative to the already-applied crop bounds.
+        self.image_layers.applyCrop((left, top, right, bottom), True)
+
+        # Calculate the position the window belongs at now. However, it
+        # isn't moved until later, because updateQtImage() will resize
+        # the window, which will mess with positioning.
+        new_pos = QPoint(left, top) + self.pos()
+
+        self.updateQtImage()
+        self.move(new_pos)
+
     def clearCrop(self):
         # Need to move the window to account for removing the crop.
         old_crop = self.image_layers.getCropBounds()
@@ -1004,9 +1147,11 @@ class Viewer(QMainWindow):
 
     # Qt handler.
     def mouseMoveEvent(self, event):
-        if self.drawing_crop:
+        if self.crop_mode:
             pos = event.position().toPoint()
-            self.rubber_band.setGeometry(QRect(self.drawing_crop_origin, pos).normalized())
+            self.updateCropMode(pos)
+            if self.drawing_crop:
+                self.crop_box.setGeometry(QRect(self.drawing_crop_origin, pos).normalized())
         elif self.drag_down_window_offset:
             self.move(self.drag_down_window_offset + event.globalPosition().toPoint())
 
@@ -1017,16 +1162,7 @@ class Viewer(QMainWindow):
         elif event.button() is Qt.MouseButton.LeftButton and Qt.ControlModifier in event.modifiers():
             self.close()
         elif event.button() is Qt.MouseButton.LeftButton and Qt.ShiftModifier in event.modifiers():
-            origin = event.position().toPoint()
-
-            if not self.rubber_band:
-                self.rubber_band = QRubberBand(QRubberBand.Rectangle, self)
-
-            self.drawing_crop = True
-            self.drawing_crop_origin = origin
-
-            self.rubber_band.setGeometry(QRect(origin, QSize()))
-            self.rubber_band.show()
+            self.startCropEdit(event.position().toPoint())
         elif event.button() is Qt.MouseButton.LeftButton and Qt.AltModifier in event.modifiers():
             self.resetImageScale()
         elif event.button() is Qt.MouseButton.LeftButton:
@@ -1035,79 +1171,61 @@ class Viewer(QMainWindow):
 
     # Qt handler.
     def mouseReleaseEvent(self, event):
-        if event.button() is Qt.MouseButton.LeftButton and self.drawing_crop:
-            final_geometry = self.rubber_band.geometry()
-
-            self.rubber_band.hide()
-            self.drawing_crop = False
-
-            # Qt allows the geometry to be negative if dragged outside the
-            # window, so we need to limit them to the image size.
-            image_width = self.image_layers.getImageWidth()
-            image_height = self.image_layers.getImageHeight()
-
-            top = max(0, final_geometry.y())
-            bottom = image_height - min(final_geometry.y() + final_geometry.height(), image_height)
-            left = max(0, final_geometry.x())
-            right = image_width - min(final_geometry.x() + final_geometry.width(), image_width)
-
-            # The bottom/right we got above are offsets from those edges of the image/window.
-            # However, for the math below, we need a bottom/right that is relative to the top/left.
-            rel_bottom = image_height - bottom
-            rel_right = image_width - right
-
-            # If the selection is tiny, cancel the crop entirely.
-            if (rel_right - left) < MINIMUM_CROPPED_SIZE and (rel_bottom - top) < MINIMUM_CROPPED_SIZE:
-                self.clearCrop()
-
-                return
-
-            # Apply the crop - this is cumulative (the true arg), because the coords are
-            # window-relative, so they're relative to the already-applied crop bounds.
-            self.image_layers.applyCrop((left, top, right, bottom), True)
-
-            # Calculate the position the window belongs at now. However, it
-            # isn't moved until later, because updateQtImage() will resize
-            # the window, which will mess with positioning.
-            new_pos = QPoint(left, top) + self.pos()
-
-            self.updateQtImage()
-            self.move(new_pos)
-        elif event.button() is Qt.MouseButton.LeftButton and self.drag_down_window_offset:
+        if event.button() is Qt.MouseButton.LeftButton:
+            self.completeCrop(True)
+        
+        if event.button() is Qt.MouseButton.LeftButton and self.drag_down_window_offset:
             self.drag_down_window_offset = None
 
     # Qt handler.
     def keyPressEvent(self, event):
         if event.key() in [Qt.Key_Left, Qt.Key_Up, Qt.Key_A, Qt.Key_W]:
             self.prevImage()
-        elif event.key() in [Qt.Key_Right, Qt.Key_Down, Qt.Key_D, Qt.Key_S]:
+        
+        if event.key() in [Qt.Key_Right, Qt.Key_Down, Qt.Key_D, Qt.Key_S]:
             self.nextImage()
-        elif event.key() in [Qt.Key_Plus, Qt.Key_Equal]:
+        
+        if event.key() in [Qt.Key_Plus, Qt.Key_Equal]:
             self.incrementImageScale(1)
-        elif event.key() in [Qt.Key_Minus, Qt.Key_Underscore]:
+        
+        if event.key() in [Qt.Key_Minus, Qt.Key_Underscore]:
             self.incrementImageScale(-1)
-        elif event.key() in [Qt.Key_Period]:
+        
+        if event.key() in [Qt.Key_Period]:
             self.resetImageScale()
-        elif event.key() in [Qt.Key_Comma, Qt.Key_Z]:
+        
+        if event.key() in [Qt.Key_Comma, Qt.Key_Z]:
             self.clearCrop()
-        elif event.key() in [Qt.Key_Space]:
+        
+        if event.key() in [Qt.Key_Space]:
             if self.play_animation:
                 self.play_animation = False
                 self.animation_timer.stop()
             elif self.image_layers.hasAnimation():
                 self.play_animation = True
                 self.setFrameTimer()
-        elif event.key() in [Qt.Key_BracketLeft]:
+        
+        if event.key() in [Qt.Key_BracketLeft]:
             self.play_animation = False
             self.animation_timer.stop()
             self.animate(-1)
-        elif event.key() in [Qt.Key_BracketRight]:
+        
+        if event.key() in [Qt.Key_BracketRight]:
             self.play_animation = False
             self.animation_timer.stop()
             self.animate(1)
-        elif event.key() in [Qt.Key_Escape]:
+        
+        if event.key() in [Qt.Key_Shift]:
+            self.updateCropMode(QCursor.pos() - self.pos())
+        
+        if event.key() in [Qt.Key_Escape]:
             self.close()
 
+    # Qt handler.
+    def keyReleaseEvent(self, event):
+        if event.key() in [Qt.Key_Shift]:
+            self.completeCrop(False)
+    
     # Qt handler.
     def mouseDoubleClickEvent(self, event):
         self.showMinimized()
