@@ -1,5 +1,5 @@
 [Desktop Entry]
-Exec=kiyoi_image_viewer %F
+Exec=QT_QPA_PLATFORM=xcb kiyoi_image_viewer %F
 Terminal=false
 
 Name=Kiyoi Image Viewer

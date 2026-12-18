@@ -46,10 +46,6 @@ For Arch and other systems that can use AUR PKGBUILD, use the PKGBUILD in the gi
 
 For other systems, currently I can only advise to consult your distribution's documentation on how to install unsupported python scripts. You may be able to use a virtual environment, but you will need to modify the .desktop file before installing it.
 
-# Use
-
-Kiyoi does not appear in the start/launch menu because it is not intended to be opened without a file. To use Kiyoi, you'll have to change file associations to point to it. If you need to invoke it directly, you can use `kiyoi_image_viewer`, which will immediately ask for a file.
-
 # Controls
 
 * Left click drag: Move the window
@@ -125,7 +121,7 @@ Either open an issue or send me an email at <williamkappler@gmail.com> with any 
 
 # Translation
 
-Other than English, all existing translations are based on Google/Bing Translate or my minimal knowledge of the given language. If you would like to improve a translation or contribute a new one, please let me know.
+Other than English, all existing translations are based on Google/Bing Translate or my minimal knowledge of the given language. If you would like to improve a translation or contribute a new one, please let me know. I accept any remotely reasonable languages, including constructed languages.
 
 Kiyoi uses a simple system of string replacement for translation. locales/lang.template contains the strings to be translated for a given language. Languages should be named with single or double part language codes, such as en.lang or en_US.lang. These should use valid ISO 639-1 codes for the language if they exist. Dialect language files will be preferred if they exist and match the user's locale. For instance, if en.lang and en_US.lang exist, US users will get en_US.lang while UK users will get en.lang.
 

@@ -45,5 +45,11 @@
     "Scaling Levels": "Scaling Levels",
     "Session": "Session",
     "TEN_PERCENT": "Ten Percent",
-    "Window": "Window"
+    "Window": "Window",
+    "Save all open windows": "Save all open windows",
+    "Save all non-minimized windows": "Save all non-minimized windows",
+    "Select from list": "Select from list",
+    "Save Session...": "Save Session...",
+    "Supported Image Types": "Supported Image Types",
+    "Kiyoi Session Files": "Kiyoi Session Files"
 }

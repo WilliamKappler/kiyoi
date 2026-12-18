@@ -1,25 +1,26 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "kiyoi_image_viewer"
 description = "Kiyoi Image Viewer"
-version = "0.1.2"
+version = "0.2.0"
 readme = "README.md"
 keywords = [
   "Image Viewer", "Qt",
 ]
-license = {text = "LICENSE.txt"}
+license = "ISC"
+license-files = ["LICENSE.txt"]
 authors = [{name = "William Kappler", email = "WilliamKappler@gmail.com"}]
 dependencies = [
     "PySide6",
     "pyperclip",
     "pillow",
+    "ralpengyu",
 ]
 classifiers = [
-  "Development Status :: 3 - Alpha",
-  "License :: OSI Approved :: ISC License (ISCL)",
+  "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3 :: Only",
   "Topic :: Artistic Software",
   "Topic :: Multimedia :: Graphics",

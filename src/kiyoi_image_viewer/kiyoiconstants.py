@@ -1,4 +1,4 @@
-# Copyright (c) 2024 William Kappler
+# Copyright (c) 2024-2026 William Kappler
 #
 # Permission to use, copy, modify, and distribute this software for any
 # purpose with or without fee is hereby granted, provided that the above
@@ -15,6 +15,8 @@
 # These strings are subject to translations when actually used.
 PROGRAM_NAME = "Kiyoi"
 PROGRAM_FULL_NAME = PROGRAM_NAME + " Image Viewer"
+
+KIYOI_SESSION_FILE_EXTENSION_NO_DOT = "kiyoisession"
 
 SUPPORTED_EXTENSIONS_NO_DOT = ('blp','bmp','dds','dib','gif','icns','ico','jpeg','jpg','jpe','jp2','j2k','jpf','jpm','jpc','jpx','mj2','png','apng','tga','icb','vda','vst','tiff','tif','webp')
 SUPPORTED_EXTENSIONS = ['.'+s for s in SUPPORTED_EXTENSIONS_NO_DOT]
